@@ -1,0 +1,1501 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Apriory — Talonario Rápido de Pedidos</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Google Fonts: Inter & Playfair Display para toque femenino/editorial -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
+  
+  <!-- html2canvas para descargar el comprobante como imagen -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            serif: ['Playfair Display', 'serif'],
+          },
+          colors: {
+            apriory: {
+              bg: '#FAF8F6',
+              card: '#FFFFFF',
+              blush: '#F5E6E4',
+              blushDark: '#E6C7C2',
+              accent: '#C98A82',
+              dark: '#1C1917',
+              muted: '#78716C',
+              border: '#EAE4E0'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Ajustes sutiles para inputs numéricos y experiencia táctil fluida */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+    
+    /* Animación suave para toast y modales */
+    @keyframes slideUp {
+      from { transform: translateY(16px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .animate-slide-up {
+      animation: slideUp 0.22s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-apriory-bg text-apriory-dark font-sans antialiased min-h-screen pb-16 selection:bg-apriory-blush selection:text-apriory-dark">
+
+  <!-- Toast / Notificación flotante (sin alert) -->
+  <div id="toast-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col items-center gap-2 w-11/12 max-w-sm"></div>
+
+  <!-- Modal de Confirmación Personalizado (sin confirm()) -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-apriory-border animate-slide-up">
+      <div class="w-12 h-12 rounded-2xl bg-apriory-blush text-apriory-dark flex items-center justify-center mb-4">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+        </svg>
+      </div>
+      <h3 id="confirm-title" class="text-lg font-bold text-apriory-dark mb-1">¿Empezar un nuevo pedido?</h3>
+      <p id="confirm-message" class="text-sm text-apriory-muted mb-6">Se borrarán las prendas actuales de la pantalla (el pedido actual se guarda automáticamente en el historial si tiene ítems).</p>
+      <div class="grid grid-cols-2 gap-3">
+        <button id="confirm-cancel-btn" type="button" class="py-3 px-4 rounded-2xl border border-apriory-border text-apriory-dark font-semibold text-sm hover:bg-stone-50 active:scale-[0.98] transition">
+          Cancelar
+        </button>
+        <button id="confirm-ok-btn" type="button" class="py-3 px-4 rounded-2xl bg-apriory-dark text-white font-semibold text-sm hover:bg-stone-800 active:scale-[0.98] transition">
+          Sí, limpiar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Historial del Día -->
+  <div id="history-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col shadow-2xl border border-apriory-border animate-slide-up">
+      <div class="p-5 border-b border-apriory-border flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-bold text-apriory-dark">Historial de Pedidos</h3>
+          <p class="text-xs text-apriory-muted">Últimos presupuestos guardados en este dispositivo</p>
+        </div>
+        <button id="close-history-btn" type="button" class="p-2.5 rounded-xl bg-apriory-bg text-apriory-dark hover:bg-apriory-blush transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div id="history-list" class="p-4 overflow-y-auto space-y-3 flex-1">
+        <!-- Se llena dinámicamente -->
+      </div>
+      <div class="p-4 border-t border-apriory-border bg-apriory-bg/60 rounded-b-3xl flex justify-between items-center">
+        <button id="clear-history-btn" type="button" class="text-xs font-medium text-red-600 hover:underline py-2 px-2">
+          Borrar historial
+        </button>
+        <button id="close-history-footer-btn" type="button" class="py-2.5 px-5 rounded-xl bg-apriory-dark text-white text-sm font-semibold">
+          Cerrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Editar Catálogo / Precios -->
+  <div id="catalog-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-3xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl border border-apriory-border animate-slide-up">
+      <div class="p-5 border-b border-apriory-border flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-bold text-apriory-dark">Editar Catálogo / Precios</h3>
+          <p class="text-xs text-apriory-muted">Modificá precios, nombres o eliminá botones rápidos</p>
+        </div>
+        <button id="close-catalog-modal-btn" type="button" class="p-2.5 rounded-xl bg-apriory-bg text-apriory-dark hover:bg-apriory-blush transition" aria-label="Cerrar editor">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Formulario para agregar un nuevo artículo fijo al catálogo rápido -->
+      <div class="p-4 bg-apriory-blush/30 border-b border-apriory-border">
+        <p class="text-[11px] font-extrabold uppercase tracking-wider text-apriory-dark mb-2">Agregar nueva prenda fija al catálogo</p>
+        <form id="modal-add-catalog-form" class="grid grid-cols-12 gap-2" autocomplete="off">
+          <input id="modal-new-cat-name" type="text" placeholder="Nombre (ej: Top encaje)" class="col-span-6 px-3 py-2.5 rounded-xl bg-white border border-apriory-border text-xs font-semibold focus:outline-none focus:border-apriory-dark" />
+          <div class="col-span-4 relative">
+            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-apriory-muted">$</span>
+            <input id="modal-new-cat-price" type="text" inputmode="numeric" placeholder="Precio" class="w-full pl-6 pr-2.5 py-2.5 rounded-xl bg-white border border-apriory-border text-xs font-extrabold focus:outline-none focus:border-apriory-dark" />
+          </div>
+          <button type="submit" class="col-span-2 rounded-xl bg-apriory-dark text-white font-bold text-xs hover:bg-stone-800 active:scale-95 transition flex items-center justify-center">
+            +Crear
+          </button>
+        </form>
+      </div>
+
+      <!-- Lista editable de prendas del catálogo -->
+      <div id="catalog-editor-list" class="p-4 overflow-y-auto space-y-2.5 flex-1">
+        <!-- Se llena dinámicamente -->
+      </div>
+
+      <!-- Pie del modal con Restaurar base y Guardar/Listo -->
+      <div class="p-4 border-t border-apriory-border bg-apriory-bg/80 rounded-b-3xl flex flex-wrap items-center justify-between gap-2">
+        <button id="restore-base-catalog-btn" type="button" class="py-2 px-3 rounded-xl text-xs font-bold text-apriory-muted hover:text-red-600 hover:bg-red-50 transition">
+          Restaurar catálogo base
+        </button>
+        <button id="done-catalog-modal-btn" type="button" class="py-2.5 px-5 rounded-xl bg-apriory-dark text-white text-sm font-bold shadow-xs hover:bg-stone-800 active:scale-95 transition">
+          Listo
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Barra Superior Compacta -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-apriory-border">
+    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-apriory-dark text-white flex items-center justify-center font-serif text-xl font-bold tracking-tight shadow-xs">
+          A
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-serif text-xl font-bold tracking-tight text-apriory-dark leading-none">APRIORY</h1>
+            <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-apriory-blush text-apriory-dark">Local 23</span>
+          </div>
+          <p class="text-[11px] text-apriory-muted mt-0.5">Galería Vía Flores • Bacacay 3231</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="open-history-btn" type="button" class="relative p-2.5 rounded-2xl bg-apriory-bg border border-apriory-border text-apriory-dark hover:bg-apriory-blush/60 active:scale-95 transition flex items-center gap-1.5 text-xs font-semibold" title="Ver historial de pedidos">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span class="hidden sm:inline">Historial</span>
+          <span id="history-badge" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-apriory-dark text-white text-[10px] font-bold flex items-center justify-center">0</span>
+        </button>
+
+        <button id="new-order-btn" type="button" class="p-2.5 px-3.5 rounded-2xl bg-apriory-blush text-apriory-dark hover:bg-apriory-blushDark active:scale-95 transition flex items-center gap-1.5 text-xs font-bold">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span>Nuevo</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-3xl mx-auto px-3 sm:px-4 pt-4 space-y-4">
+
+    <!-- 1. Datos del Pedido / Cliente (Opcional y compacto) -->
+    <section class="bg-white rounded-3xl p-4 sm:p-5 border border-apriory-border shadow-xs">
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <!-- Cliente / Local -->
+        <div class="sm:col-span-6">
+          <label for="client-name" class="block text-[11px] font-bold uppercase tracking-wider text-apriory-muted mb-1">Cliente / Local (Opcional)</label>
+          <input id="client-name" type="text" placeholder="Ej: María / Local Córdoba..." class="w-full px-3.5 py-2.5 rounded-2xl bg-apriory-bg border border-apriory-border text-sm font-medium focus:outline-none focus:border-apriory-dark focus:bg-white transition" />
+        </div>
+
+        <!-- Fecha -->
+        <div class="sm:col-span-3">
+          <label for="order-date" class="block text-[11px] font-bold uppercase tracking-wider text-apriory-muted mb-1">Fecha</label>
+          <input id="order-date" type="date" class="w-full px-3 py-2.5 rounded-2xl bg-apriory-bg border border-apriory-border text-sm font-medium focus:outline-none focus:border-apriory-dark focus:bg-white transition" />
+        </div>
+
+        <!-- Modalidad: Mayorista / Minorista -->
+        <div class="sm:col-span-3">
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-apriory-muted mb-1">Modalidad</label>
+          <div class="grid grid-cols-2 p-1 rounded-2xl bg-apriory-bg border border-apriory-border">
+            <button type="button" data-mode="Mayorista" class="mode-btn py-1.5 rounded-xl text-xs font-bold bg-apriory-dark text-white shadow-xs transition">
+              Mayorista
+            </button>
+            <button type="button" data-mode="Minorista" class="mode-btn py-1.5 rounded-xl text-xs font-semibold text-apriory-muted hover:text-apriory-dark transition">
+              Minorista
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Método de pago y Ajuste rápido (% descuento o recargo) -->
+      <div class="mt-3 pt-3 border-t border-apriory-border/70 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-apriory-muted">Pago:</span>
+          <div class="inline-flex p-1 rounded-2xl bg-apriory-bg border border-apriory-border">
+            <button type="button" data-payment="Efectivo" class="pay-btn px-3 py-1 rounded-xl text-xs font-bold bg-apriory-blush text-apriory-dark transition">
+              Efectivo
+            </button>
+            <button type="button" data-payment="Transferencia" class="pay-btn px-3 py-1 rounded-xl text-xs font-semibold text-apriory-muted hover:text-apriory-dark transition">
+              Transferencia
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <label for="adjustment-percent" class="text-[11px] font-bold uppercase tracking-wider text-apriory-muted">Ajuste %:</label>
+          <div class="flex items-center gap-1">
+            <button type="button" data-adj="-10" class="adj-preset px-2 py-1 rounded-xl bg-apriory-bg border border-apriory-border text-xs font-semibold hover:bg-apriory-blush/50 transition">-10%</button>
+            <button type="button" data-adj="0" class="adj-preset px-2 py-1 rounded-xl bg-apriory-dark text-white text-xs font-bold transition">0%</button>
+            <button type="button" data-adj="10" class="adj-preset px-2 py-1 rounded-xl bg-apriory-bg border border-apriory-border text-xs font-semibold hover:bg-apriory-blush/50 transition">+10%</button>
+            <div class="relative w-16">
+              <input id="adjustment-percent" type="number" value="0" step="1" class="w-full px-2 py-1 pr-5 rounded-xl bg-apriory-bg border border-apriory-border text-xs font-bold text-right focus:outline-none focus:border-apriory-dark" />
+              <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-apriory-muted font-bold">%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Carga Rápida de Prendas -->
+    <section class="bg-white rounded-3xl p-4 sm:p-5 border-2 border-apriory-dark/10 shadow-sm space-y-4">
+      <!-- Catálogo de 1 toque -->
+      <div>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div>
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-apriory-dark flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-apriory-accent"></span>
+              Tocar para agregar (+1 por clic)
+            </h2>
+            <span class="text-[11px] font-medium text-apriory-muted">1 toque agrega • más toques suman</span>
+          </div>
+          <button id="open-catalog-editor-btn" type="button" class="px-3 py-1.5 rounded-xl bg-apriory-blush/80 hover:bg-apriory-blushDark/70 text-apriory-dark text-xs font-bold flex items-center gap-1.5 transition active:scale-95">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+            </svg>
+            <span>Editar Catálogo / Precios</span>
+          </button>
+        </div>
+
+        <div id="catalog-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <!-- Se renderiza dinámicamente desde catalogItems -->
+        </div>
+      </div>
+
+      <!-- Separador -->
+      <div class="border-t border-apriory-border pt-3.5">
+        <div class="flex items-center justify-between mb-2.5">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-apriory-muted flex items-center gap-1.5">
+            <span>O escribir otro artículo manual</span>
+          </h3>
+          <span id="live-item-preview" class="text-xs font-bold text-apriory-muted bg-apriory-bg px-2.5 py-1 rounded-full">
+            Subtotal ítem: $ 0
+          </span>
+        </div>
+
+        <form id="add-item-form" class="space-y-2.5" autocomplete="off">
+          <!-- Nombre del Artículo -->
+          <div>
+            <label for="item-name" class="sr-only">Artículo</label>
+            <input id="item-name" type="text" placeholder="Nombre del artículo (ej: Pantalón sastrero)" class="w-full px-4 py-3 rounded-2xl bg-apriory-bg border border-apriory-border text-base font-medium placeholder:text-apriory-muted/70 focus:outline-none focus:border-apriory-dark focus:bg-white transition" />
+          </div>
+
+          <!-- Fila de Cantidad + Precio Unitario + Botón Agregar -->
+          <div class="grid grid-cols-12 gap-2.5 items-end">
+            <!-- Cantidad con botones grandes - / + -->
+            <div class="col-span-5 sm:col-span-4">
+              <label for="item-qty" class="block text-[11px] font-bold uppercase tracking-wider text-apriory-muted mb-1">Cantidad</label>
+              <div class="flex items-center bg-apriory-bg border border-apriory-border rounded-2xl p-1">
+                <button type="button" id="qty-minus" class="w-10 h-10 rounded-xl bg-white text-apriory-dark font-bold text-lg shadow-2xs hover:bg-apriory-blush active:scale-90 transition flex items-center justify-center" aria-label="Restar cantidad">
+                  −
+                </button>
+                <input id="item-qty" type="number" inputmode="numeric" min="1" value="1" class="w-full text-center bg-transparent font-extrabold text-base text-apriory-dark focus:outline-none" />
+                <button type="button" id="qty-plus" class="w-10 h-10 rounded-xl bg-white text-apriory-dark font-bold text-lg shadow-2xs hover:bg-apriory-blush active:scale-90 transition flex items-center justify-center" aria-label="Sumar cantidad">
+                  +
+                </button>
+              </div>
+            </div>
+
+            <!-- Precio Unitario -->
+            <div class="col-span-7 sm:col-span-5">
+              <label for="item-price" class="block text-[11px] font-bold uppercase tracking-wider text-apriory-muted mb-1">Precio Unitario ($)</label>
+              <div class="relative">
+                <span class="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-apriory-muted text-base">$</span>
+                <input id="item-price" type="text" inputmode="numeric" placeholder="0" class="w-full pl-8 pr-3.5 py-3 rounded-2xl bg-apriory-bg border border-apriory-border text-base font-extrabold text-apriory-dark focus:outline-none focus:border-apriory-dark focus:bg-white transition" />
+              </div>
+            </div>
+
+            <!-- Botón Agregar -->
+            <div class="col-span-12 sm:col-span-3">
+              <button type="submit" class="w-full h-[50px] rounded-2xl bg-apriory-dark text-white font-bold text-sm hover:bg-stone-800 active:scale-[0.98] transition flex items-center justify-center gap-2 shadow-sm">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+                <span>Agregar</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Opción rápida para guardar prenda nueva en botones -->
+          <div class="flex items-center justify-between pt-0.5">
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none text-xs text-apriory-muted hover:text-apriory-dark">
+              <input id="save-as-quick-btn" type="checkbox" class="w-4 h-4 rounded accent-apriory-dark" />
+              <span>Guardar también como botón rápido</span>
+            </label>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- 3. Talonario / Comprobante Visual (Esta área se captura también como imagen) -->
+    <section id="receipt-capture-area" class="bg-white rounded-3xl border border-apriory-border shadow-sm overflow-hidden">
+      <!-- Encabezado del Remito / Talonario -->
+      <div class="bg-apriory-blush/45 px-5 py-4 border-b border-apriory-border flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-serif text-xl font-bold tracking-tight text-apriory-dark">APRIORY</span>
+            <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white text-apriory-dark border border-apriory-border" id="receipt-mode-badge">Mayorista</span>
+            <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white text-apriory-muted border border-apriory-border" id="receipt-payment-badge">Efectivo</span>
+          </div>
+          <p class="text-xs text-apriory-muted mt-1">Galería Vía Flores, Local 23 — Bacacay 3231, Flores</p>
+        </div>
+        <div class="text-right">
+          <p id="receipt-date-display" class="text-xs font-bold text-apriory-dark"></p>
+          <p id="receipt-client-display" class="text-xs text-apriory-muted mt-0.5 hidden"></p>
+        </div>
+      </div>
+
+      <!-- Lista de Ítems -->
+      <div class="p-4 sm:p-5">
+        <!-- Estado Vacío -->
+        <div id="empty-state" class="py-10 text-center">
+          <div class="w-12 h-12 rounded-2xl bg-apriory-bg text-apriory-muted mx-auto flex items-center justify-center mb-3">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+            </svg>
+          </div>
+          <p class="text-sm font-semibold text-apriory-dark">Todavía no cargaste prendas</p>
+          <p class="text-xs text-apriory-muted mt-1">Elegí un artículo arriba, poné cantidad y precio para calcular al instante.</p>
+        </div>
+
+        <!-- Tabla / Tarjetas de Ítems -->
+        <div id="items-container" class="hidden space-y-2.5">
+          <!-- Cabecera de columnas en desktop -->
+          <div class="hidden sm:grid sm:grid-cols-12 text-[11px] font-bold uppercase tracking-wider text-apriory-muted px-3 pb-1 border-b border-apriory-border">
+            <div class="col-span-5">Artículo</div>
+            <div class="col-span-2 text-center">Cant.</div>
+            <div class="col-span-2 text-right">Unitario</div>
+            <div class="col-span-2 text-right">Subtotal</div>
+            <div class="col-span-1 text-right"></div>
+          </div>
+
+          <div id="items-list" class="space-y-2">
+            <!-- Filas generadas dinámicamente -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Resumen y Totales a prueba de errores -->
+      <div class="bg-apriory-bg/80 px-5 py-4 border-t border-apriory-border space-y-2.5">
+        <div class="flex items-center justify-between text-sm">
+          <span class="text-apriory-muted font-medium">Cantidad total de prendas (bulto):</span>
+          <span id="total-units" class="font-extrabold text-apriory-dark bg-white px-3 py-1 rounded-xl border border-apriory-border">0 unidades</span>
+        </div>
+
+        <div id="subtotal-before-adj-row" class="hidden flex items-center justify-between text-sm">
+          <span class="text-apriory-muted font-medium">Subtotal prendas:</span>
+          <span id="raw-subtotal" class="font-bold text-apriory-dark">$ 0</span>
+        </div>
+
+        <div id="adjustment-row" class="hidden flex items-center justify-between text-sm">
+          <span id="adjustment-label" class="text-apriory-muted font-medium">Ajuste (0%):</span>
+          <span id="adjustment-amount" class="font-bold text-apriory-dark">$ 0</span>
+        </div>
+
+        <div class="pt-2.5 border-t border-apriory-border flex items-baseline justify-between">
+          <span class="text-base sm:text-lg font-extrabold uppercase tracking-tight text-apriory-dark">Total a Pagar</span>
+          <span id="grand-total" class="text-2xl sm:text-3xl font-extrabold text-apriory-dark tracking-tight">$ 0</span>
+        </div>
+
+        <!-- Pie informativo del local (visible especialmente al exportar imagen) -->
+        <div class="pt-3 border-t border-dashed border-apriory-border/90 text-[11px] text-apriory-muted flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+          <span>IG: <strong>@aprioryladies</strong></span>
+          <span>Catálogo: <strong>11 2291-1529</strong> • Contacto: <strong>11 6933-7322</strong></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Botones de Acción Práctica para el Local -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+      <button id="copy-whatsapp-btn" type="button" class="py-4 px-5 rounded-2xl bg-[#25D366] hover:bg-[#20bd5a] text-white font-bold text-sm sm:text-base shadow-sm active:scale-[0.98] transition flex items-center justify-center gap-2.5">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 fill-current" viewBox="0 0 24 24">
+          <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.006c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86s.274.072.376-.043c.101-.116.433-.506.549-.68.116-.173.231-.145.39-.087s1.011.477 1.184.564.289.13.332.202c.045.072.045.419-.1.824zm-3.423-14.416c-6.627 0-12 5.373-12 12s5.373 12 12 12 12-5.373 12-12-5.373-12-12-12zm.029 18.88c-1.161 0-2.305-.292-3.318-.844l-3.677.964.984-3.595c-.607-1.052-.927-2.246-.926-3.468.001-3.825 3.113-6.937 6.937-6.937 1.856.001 3.598.723 4.907 2.034 1.31 1.311 2.031 3.054 2.03 4.908-.001 3.825-3.113 6.938-6.937 6.938z"/>
+        </svg>
+        <span>Copiar detalle para WhatsApp</span>
+      </button>
+
+      <button id="download-image-btn" type="button" class="py-4 px-5 rounded-2xl bg-apriory-dark hover:bg-stone-800 text-white font-bold text-sm sm:text-base shadow-sm active:scale-[0.98] transition flex items-center justify-center gap-2.5">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+        </svg>
+        <span>Guardar comprobante (Imagen)</span>
+      </button>
+    </section>
+
+    <div class="flex justify-center pt-1">
+      <button id="clear-order-bottom-btn" type="button" class="py-2.5 px-4 rounded-xl text-xs font-semibold text-apriory-muted hover:text-red-600 hover:bg-red-50 transition flex items-center gap-1.5">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+        </svg>
+        <span>Limpiar y empezar nuevo pedido</span>
+      </button>
+    </div>
+
+  </main>
+
+  <script>
+    // ==========================================
+    // ESTADO GLOBAL Y CONSTANTES DE LA APP
+    // ==========================================
+    const STORAGE_CURRENT_KEY = 'apriory_current_order_v1';
+    const STORAGE_HISTORY_KEY = 'apriory_orders_history_v1';
+    const STORAGE_CATALOG_KEY = 'apriory_catalog_items_v2';
+
+    const DEFAULT_CATALOG = [
+      { code: 'remera-brillo', name: 'Remera brillo', price: 10500 },
+      { code: 'musculosa-brillo', name: 'Musculosa brillo', price: 9500 },
+      { code: 'remera-puno-encaje', name: 'Remera puño encaje', price: 9000 },
+      { code: 'remera-encaje', name: 'Remera encaje', price: 8500 },
+      { code: 'remera-encaje-cuello-gota', name: 'Remera encaje cuello gota', price: 7000 },
+      { code: 'remera-paisana-encaje', name: 'Remera paisana encaje', price: 7500 },
+      { code: 'remera-topcito', name: 'Remera topcito', price: 5500 },
+      { code: 'musculosa-lentejuelas', name: 'Musculosa lentejuelas', price: 8000 }
+    ];
+
+    let catalogItems = JSON.parse(JSON.stringify(DEFAULT_CATALOG));
+
+    let state = {
+      id: Date.now(),
+      clientName: '',
+      date: getTodayISO(),
+      mode: 'Mayorista',
+      payment: 'Efectivo',
+      adjustmentPercent: 0,
+      items: [] // { id, name, qty, price }
+    };
+
+    let historyOrders = [];
+    let pendingConfirmCallback = null;
+
+    // ==========================================
+    // UTILIDADES DE FORMATO Y FECHA
+    // ==========================================
+    function getTodayISO() {
+      const now = new Date();
+      const offset = now.getTimezoneOffset();
+      const local = new Date(now.getTime() - (offset * 60 * 1000));
+      return local.toISOString().split('T')[0];
+    }
+
+    function formatDisplayDate(isoStr) {
+      if (!isoStr) return '';
+      const parts = isoStr.split('-');
+      if (parts.length !== 3) return isoStr;
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+
+    // Formato moneda argentina legible: $ 12.500 (sin decimales innecesarios si es entero)
+    function formatARS(value) {
+      const num = Math.round(Number(value) || 0);
+      return '$ ' + num.toLocaleString('es-AR');
+    }
+
+    // Limpia string numérico ingresado con puntos o comas
+    function parseCleanNumber(str) {
+      if (typeof str === 'number') return str;
+      const cleaned = String(str).replace(/[^\d]/g, '');
+      return cleaned ? parseInt(cleaned, 10) : 0;
+    }
+
+    // Formatea el input de precio mientras el usuario escribe (ej: 12500 -> 12.500)
+    function formatInputThousands(rawStr) {
+      const num = parseCleanNumber(rawStr);
+      return num > 0 ? num.toLocaleString('es-AR') : '';
+    }
+
+    // ==========================================
+    // NOTIFICACIONES TOAST Y MODAL DE CONFIRMACIÓN
+    // ==========================================
+    function showToast(message, type = 'dark') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const bgClass = type === 'success' ? 'bg-emerald-700 text-white' :
+                      type === 'error' ? 'bg-red-600 text-white' :
+                      'bg-apriory-dark text-white';
+
+      toast.className = `${bgClass} px-4 py-3 rounded-2xl shadow-xl text-xs sm:text-sm font-semibold text-center animate-slide-up w-full`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => toast.remove(), 260);
+      }, 2500);
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      pendingConfirmCallback = onConfirm;
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeConfirmModal() {
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      pendingConfirmCallback = null;
+    }
+
+    // ==========================================
+    // CÁLCULOS EXACTOS Y RENDERIZADO DEL TALONARIO
+    // ==========================================
+    function calculateTotals() {
+      let totalUnits = 0;
+      let rawSubtotal = 0;
+
+      state.items.forEach(item => {
+        const qty = Math.max(1, parseInt(item.qty, 10) || 1);
+        const price = Math.max(0, parseInt(item.price, 10) || 0);
+        totalUnits += qty;
+        rawSubtotal += qty * price;
+      });
+
+      const adjPercent = Number(state.adjustmentPercent) || 0;
+      const adjustmentAmount = Math.round(rawSubtotal * (adjPercent / 100));
+      const grandTotal = Math.max(0, rawSubtotal + adjustmentAmount);
+
+      return { totalUnits, rawSubtotal, adjPercent, adjustmentAmount, grandTotal };
+    }
+
+    function getFullCatalog() {
+      return catalogItems;
+    }
+
+    function saveCatalogToStorage() {
+      try {
+        localStorage.setItem(STORAGE_CATALOG_KEY, JSON.stringify(catalogItems));
+      } catch (e) {
+        console.warn('No se pudo guardar el catálogo', e);
+      }
+    }
+
+    function renderCatalogButtons() {
+      const grid = document.getElementById('catalog-grid');
+      if (!grid) return;
+
+      const fullCatalog = getFullCatalog();
+
+      if (fullCatalog.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-2 sm:col-span-4 py-5 px-4 rounded-2xl bg-apriory-bg border border-dashed border-apriory-border text-center">
+            <p class="text-xs font-semibold text-apriory-muted">No tenés prendas cargadas en los botones rápidos.</p>
+            <button type="button" id="empty-catalog-open-editor" class="mt-2 px-3 py-1.5 rounded-xl bg-apriory-dark text-white text-xs font-bold">
+              + Agregar prendas o restaurar base
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = fullCatalog.map(cat => {
+        // Buscar si este artículo ya está en el pedido actual (por código o por mismo nombre + precio)
+        const matchingItem = state.items.find(
+          i => i.catalogCode === cat.code || (i.name.trim().toLowerCase() === cat.name.toLowerCase() && Number(i.price) === Number(cat.price))
+        );
+        const currentQty = matchingItem ? matchingItem.qty : 0;
+        const isSelected = currentQty > 0;
+
+        return `
+          <button
+            type="button"
+            data-code="${cat.code}"
+            class="catalog-quick-btn relative text-left p-3 rounded-2xl border transition-all duration-150 active:scale-[0.96] select-none flex flex-col justify-between min-h-[76px] ${
+              isSelected
+                ? 'bg-apriory-blush/85 border-apriory-dark shadow-xs ring-1 ring-apriory-dark/20'
+                : 'bg-apriory-bg/70 hover:bg-apriory-blush/40 border-apriory-border'
+            }"
+          >
+            ${
+              isSelected
+                ? `<span class="absolute -top-2 -right-2 min-w-[26px] h-[26px] px-1.5 rounded-full bg-apriory-dark text-white text-xs font-extrabold flex items-center justify-center shadow-sm">${currentQty}</span>`
+                : `<span class="absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-white/90 border border-apriory-border text-apriory-muted text-xs font-bold flex items-center justify-center">+</span>`
+            }
+            <span class="text-xs sm:text-[13px] font-bold text-apriory-dark leading-snug pr-5 line-clamp-2">${escapeHtml(cat.name)}</span>
+            <span class="text-xs font-extrabold text-apriory-accent mt-1.5">${formatARS(cat.price)}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderCatalogEditorModal() {
+      const list = document.getElementById('catalog-editor-list');
+      if (!list) return;
+
+      if (catalogItems.length === 0) {
+        list.innerHTML = `
+          <div class="py-8 text-center text-xs text-apriory-muted">
+            El catálogo rápido está vacío.<br>Agregá una prenda arriba o tocá <strong>"Restaurar catálogo base"</strong>.
+          </div>
+        `;
+        return;
+      }
+
+      list.innerHTML = catalogItems.map((cat, idx) => `
+        <div class="p-3 rounded-2xl bg-apriory-bg border border-apriory-border flex items-center gap-2">
+          <span class="text-[11px] font-bold text-apriory-muted w-4 shrink-0">${idx + 1}.</span>
+          <div class="flex-1 min-w-0">
+            <label class="block text-[10px] font-bold uppercase text-apriory-muted mb-0.5">Artículo</label>
+            <input
+              type="text"
+              data-code="${cat.code}"
+              value="${escapeHtml(cat.name)}"
+              class="cat-edit-name w-full px-2.5 py-1.5 rounded-xl bg-white border border-apriory-border text-xs font-bold text-apriory-dark focus:outline-none focus:border-apriory-dark"
+            />
+          </div>
+          <div class="w-28 shrink-0">
+            <label class="block text-[10px] font-bold uppercase text-apriory-muted mb-0.5">Precio ($)</label>
+            <div class="relative">
+              <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-apriory-muted">$</span>
+              <input
+                type="text"
+                inputmode="numeric"
+                data-code="${cat.code}"
+                value="${Number(cat.price).toLocaleString('es-AR')}"
+                class="cat-edit-price w-full pl-6 pr-2 py-1.5 rounded-xl bg-white border border-apriory-border text-xs font-extrabold text-right text-apriory-dark focus:outline-none focus:border-apriory-dark"
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            data-code="${cat.code}"
+            class="cat-delete-btn mt-4 p-2 rounded-xl bg-white border border-apriory-border text-apriory-muted hover:text-red-600 hover:bg-red-50 hover:border-red-200 transition shrink-0"
+            title="Eliminar artículo del catálogo"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function addOrIncrementCatalogItem(code) {
+      const cat = getFullCatalog().find(c => c.code === code);
+      if (!cat) return;
+
+      const existing = state.items.find(
+        i => i.catalogCode === cat.code || (i.name.trim().toLowerCase() === cat.name.toLowerCase() && Number(i.price) === Number(cat.price))
+      );
+
+      if (existing) {
+        existing.qty += 1;
+        existing.catalogCode = cat.code;
+      } else {
+        state.items.push({
+          id: Date.now() + Math.random(),
+          catalogCode: cat.code,
+          name: cat.name,
+          qty: 1,
+          price: cat.price
+        });
+      }
+
+      if (navigator.vibrate) {
+        try { navigator.vibrate(18); } catch (e) {}
+      }
+
+      renderAll();
+    }
+
+    function renderAll() {
+      // Actualizar badges y estado activo de los botones del catálogo
+      renderCatalogButtons();
+
+      // Sincronizar encabezados del comprobante
+      document.getElementById('receipt-mode-badge').textContent = state.mode;
+      document.getElementById('receipt-payment-badge').textContent = state.payment;
+      document.getElementById('receipt-date-display').textContent = `Fecha: ${formatDisplayDate(state.date)}`;
+
+      const clientDisplay = document.getElementById('receipt-client-display');
+      if (state.clientName.trim()) {
+        clientDisplay.textContent = `Cliente: ${state.clientName.trim()}`;
+        clientDisplay.classList.remove('hidden');
+      } else {
+        clientDisplay.classList.add('hidden');
+      }
+
+      // Renderizar lista de ítems
+      const emptyState = document.getElementById('empty-state');
+      const itemsContainer = document.getElementById('items-container');
+      const itemsList = document.getElementById('items-list');
+
+      if (state.items.length === 0) {
+        emptyState.classList.remove('hidden');
+        itemsContainer.classList.add('hidden');
+        itemsList.innerHTML = '';
+      } else {
+        emptyState.classList.add('hidden');
+        itemsContainer.classList.remove('hidden');
+
+        itemsList.innerHTML = state.items.map((item, idx) => {
+          const subtotal = item.qty * item.price;
+          return `
+            <div class="group bg-apriory-bg/65 hover:bg-apriory-blush/25 rounded-2xl p-3 border border-apriory-border/80 transition grid grid-cols-12 items-center gap-2">
+              <!-- Nombre del artículo -->
+              <div class="col-span-12 sm:col-span-5 flex items-center justify-between sm:justify-start gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-[11px] font-bold text-apriory-muted w-5 shrink-0">${idx + 1}.</span>
+                  <input type="text" data-id="${item.id}" value="${escapeHtml(item.name)}" class="edit-name-input bg-transparent font-bold text-sm text-apriory-dark w-full focus:bg-white focus:px-2 focus:py-1 focus:rounded-lg focus:outline-none border border-transparent focus:border-apriory-border" />
+                </div>
+                <!-- Botón eliminar visible en móvil arriba a la derecha -->
+                <button type="button" data-id="${item.id}" class="delete-item-btn sm:hidden p-1.5 rounded-xl text-apriory-muted hover:text-red-600 hover:bg-red-50 transition" title="Eliminar prenda">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              <!-- Controles rápidos de cantidad en la fila -->
+              <div class="col-span-5 sm:col-span-2 flex items-center justify-start sm:justify-center gap-1">
+                <button type="button" data-id="${item.id}" data-delta="-1" class="row-qty-btn w-8 h-8 rounded-xl bg-white border border-apriory-border text-sm font-bold hover:bg-apriory-blush active:scale-90 transition">−</button>
+                <input type="number" inputmode="numeric" min="1" data-id="${item.id}" value="${item.qty}" class="edit-qty-input w-10 h-8 text-center bg-white border border-apriory-border rounded-xl text-xs font-extrabold text-apriory-dark focus:outline-none focus:border-apriory-dark" />
+                <button type="button" data-id="${item.id}" data-delta="1" class="row-qty-btn w-8 h-8 rounded-xl bg-white border border-apriory-border text-sm font-bold hover:bg-apriory-blush active:scale-90 transition">+</button>
+              </div>
+
+              <!-- Precio unitario editable -->
+              <div class="col-span-3 sm:col-span-2 text-right">
+                <span class="block sm:hidden text-[10px] text-apriory-muted">Unit.</span>
+                <input type="text" inputmode="numeric" data-id="${item.id}" value="${Number(item.price).toLocaleString('es-AR')}" class="edit-price-input w-20 text-right bg-transparent hover:bg-white focus:bg-white border border-transparent focus:border-apriory-border rounded-lg px-1.5 py-0.5 text-xs font-semibold text-apriory-muted focus:text-apriory-dark focus:outline-none" />
+              </div>
+
+              <!-- Subtotal calculado -->
+              <div class="col-span-4 sm:col-span-2 text-right">
+                <span class="block sm:hidden text-[10px] text-apriory-muted">Subtotal</span>
+                <span class="text-sm font-extrabold text-apriory-dark">${formatARS(subtotal)}</span>
+              </div>
+
+              <!-- Eliminar en desktop -->
+              <div class="hidden sm:flex sm:col-span-1 justify-end">
+                <button type="button" data-id="${item.id}" class="delete-item-btn p-1.5 rounded-xl text-apriory-muted hover:text-red-600 hover:bg-red-50 transition" title="Eliminar prenda">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Totales generales
+      const { totalUnits, rawSubtotal, adjPercent, adjustmentAmount, grandTotal } = calculateTotals();
+      document.getElementById('total-units').textContent = `${totalUnits} ${totalUnits === 1 ? 'unidad' : 'unidades'}`;
+
+      const subRow = document.getElementById('subtotal-before-adj-row');
+      const adjRow = document.getElementById('adjustment-row');
+
+      if (adjPercent !== 0 && rawSubtotal > 0) {
+        subRow.classList.remove('hidden');
+        adjRow.classList.remove('hidden');
+        document.getElementById('raw-subtotal').textContent = formatARS(rawSubtotal);
+        const sign = adjPercent > 0 ? '+' : '';
+        document.getElementById('adjustment-label').textContent = `${adjPercent < 0 ? 'Descuento' : 'Recargo'} (${sign}${adjPercent}%):`;
+        document.getElementById('adjustment-amount').textContent = `${adjustmentAmount > 0 ? '+ ' : ''}${formatARS(adjustmentAmount)}`;
+      } else {
+        subRow.classList.add('hidden');
+        adjRow.classList.add('hidden');
+      }
+
+      document.getElementById('grand-total').textContent = formatARS(grandTotal);
+
+      saveCurrentState();
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function updateLiveItemPreview() {
+      const qty = Math.max(1, parseInt(document.getElementById('item-qty').value, 10) || 1);
+      const price = parseCleanNumber(document.getElementById('item-price').value);
+      document.getElementById('live-item-preview').textContent = `Subtotal ítem: ${formatARS(qty * price)}`;
+    }
+
+    // ==========================================
+    // PERSISTENCIA LOCAL E HISTORIAL
+    // ==========================================
+    function saveCurrentState() {
+      try {
+        localStorage.setItem(STORAGE_CURRENT_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.warn('No se pudo guardar en localStorage', e);
+      }
+    }
+
+    function loadSavedData() {
+      try {
+        const savedCatalog = localStorage.getItem(STORAGE_CATALOG_KEY);
+        if (savedCatalog) {
+          const parsedCatalog = JSON.parse(savedCatalog);
+          if (Array.isArray(parsedCatalog)) {
+            catalogItems = parsedCatalog;
+          }
+        }
+
+        const savedHistory = localStorage.getItem(STORAGE_HISTORY_KEY);
+        if (savedHistory) {
+          historyOrders = JSON.parse(savedHistory) || [];
+        }
+        updateHistoryBadge();
+
+        const savedCurrent = localStorage.getItem(STORAGE_CURRENT_KEY);
+        if (savedCurrent) {
+          const parsed = JSON.parse(savedCurrent);
+          if (parsed && Array.isArray(parsed.items)) {
+            state = { ...state, ...parsed };
+          }
+        }
+      } catch (e) {
+        console.warn('Error leyendo historial local', e);
+      }
+    }
+
+    function saveOrderToHistory() {
+      if (state.items.length === 0) return;
+      const totals = calculateTotals();
+      const snapshot = {
+        ...JSON.parse(JSON.stringify(state)),
+        savedAt: new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }),
+        totalUnits: totals.totalUnits,
+        grandTotal: totals.grandTotal
+      };
+
+      // Evitar duplicados exactos por ID, actualizando si ya existía
+      const existingIdx = historyOrders.findIndex(o => o.id === snapshot.id);
+      if (existingIdx >= 0) {
+        historyOrders[existingIdx] = snapshot;
+      } else {
+        historyOrders.unshift(snapshot);
+      }
+
+      // Mantener los últimos 25 pedidos
+      historyOrders = historyOrders.slice(0, 25);
+      try {
+        localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(historyOrders));
+      } catch (e) {}
+      updateHistoryBadge();
+    }
+
+    function updateHistoryBadge() {
+      const badge = document.getElementById('history-badge');
+      if (historyOrders.length > 0) {
+        badge.textContent = historyOrders.length;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function renderHistoryModal() {
+      const list = document.getElementById('history-list');
+      if (historyOrders.length === 0) {
+        list.innerHTML = `
+          <div class="py-10 text-center text-sm text-apriory-muted">
+            No hay pedidos guardados todavía.<br>
+            <span class="text-xs">Cuando armes un pedido y toques "Nuevo", se guardará acá automáticamente.</span>
+          </div>
+        `;
+        return;
+      }
+
+      list.innerHTML = historyOrders.map(order => {
+        const title = order.clientName?.trim() ? order.clientName.trim() : `Pedido (${order.mode})`;
+        const summaryItems = order.items.map(i => `${i.qty}x ${i.name}`).join(', ');
+        return `
+          <div class="p-3.5 rounded-2xl bg-apriory-bg border border-apriory-border flex flex-col gap-2">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h4 class="font-bold text-sm text-apriory-dark">${escapeHtml(title)}</h4>
+                <p class="text-[11px] text-apriory-muted">${formatDisplayDate(order.date)} • ${order.savedAt || ''} • ${order.totalUnits} prendas</p>
+              </div>
+              <span class="font-extrabold text-base text-apriory-dark">${formatARS(order.grandTotal)}</span>
+            </div>
+            <p class="text-xs text-apriory-muted line-clamp-2">${escapeHtml(summaryItems)}</p>
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button type="button" data-order-id="${order.id}" class="load-history-btn px-3 py-1.5 rounded-xl bg-white border border-apriory-border text-xs font-bold text-apriory-dark hover:bg-apriory-blush transition">
+                Cargar / Editar
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ==========================================
+    // EXPORTAR PARA WHATSAPP E IMAGEN
+    // ==========================================
+    function generateWhatsAppText() {
+      const { totalUnits, rawSubtotal, adjPercent, adjustmentAmount, grandTotal } = calculateTotals();
+      const lines = [];
+
+      lines.push(`*APRIORY — Detalle de Pedido* ✨`);
+      lines.push(`📍 Galería Vía Flores, Local 23 (Bacacay 3231)`);
+      lines.push(`📅 Fecha: ${formatDisplayDate(state.date)} | ${state.mode} (${state.payment})`);
+      if (state.clientName.trim()) {
+        lines.push(`👤 Cliente: *${state.clientName.trim()}*`);
+      }
+      lines.push(`--------------------------------`);
+
+      state.items.forEach(item => {
+        const sub = item.qty * item.price;
+        lines.push(`• ${item.qty} x ${item.name} — ${formatARS(item.price)} c/u = *${formatARS(sub)}*`);
+      });
+
+      lines.push(`--------------------------------`);
+      lines.push(`📦 Cantidad total: *${totalUnits} ${totalUnits === 1 ? 'prenda' : 'prendas'}*`);
+
+      if (adjPercent !== 0) {
+        lines.push(`Subtotal: ${formatARS(rawSubtotal)}`);
+        const sign = adjPercent > 0 ? '+' : '';
+        lines.push(`${adjPercent < 0 ? 'Descuento' : 'Recargo'} (${sign}${adjPercent}%): ${formatARS(adjustmentAmount)}`);
+      }
+
+      lines.push(`💰 *TOTAL A PAGAR: ${formatARS(grandTotal)}*`);
+      lines.push(``);
+      lines.push(`📲 IG: @aprioryladies | Catálogo: 11 2291-1529`);
+
+      return lines.join('\n');
+    }
+
+    function copyTextToClipboard(text) {
+      // Uso de textarea + execCommand('copy') para compatibilidad total incluso en iframes
+      const textArea = document.createElement('textarea');
+      textArea.value = text;
+      textArea.style.position = 'fixed';
+      textArea.style.left = '-9999px';
+      textArea.style.top = '0';
+      document.body.appendChild(textArea);
+      textArea.focus();
+      textArea.select();
+
+      let successful = false;
+      try {
+        successful = document.execCommand('copy');
+      } catch (err) {
+        successful = false;
+      }
+      document.body.removeChild(textArea);
+      return successful;
+    }
+
+    async function downloadReceiptAsImage() {
+      if (state.items.length === 0) {
+        showToast('Agregá al menos una prenda antes de guardar la imagen', 'error');
+        return;
+      }
+
+      const btn = document.getElementById('download-image-btn');
+      const originalHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span>Generando imagen...</span>`;
+
+      // Guardamos en historial también al generar comprobante
+      saveOrderToHistory();
+
+      try {
+        const target = document.getElementById('receipt-capture-area');
+        // Ocultar temporalmente botones de borrar dentro de la captura para que quede prolijo como remito
+        const deleteBtns = target.querySelectorAll('.delete-item-btn, .row-qty-btn');
+        deleteBtns.forEach(b => b.style.visibility = 'hidden');
+
+        const canvas = await html2canvas(target, {
+          scale: 2.5,
+          backgroundColor: '#FFFFFF',
+          useCORS: true,
+          logging: false
+        });
+
+        deleteBtns.forEach(b => b.style.visibility = 'visible');
+
+        const link = document.createElement('a');
+        const safeClient = state.clientName.trim() ? `_${state.clientName.trim().replace(/[^a-zA-Z0-9]/g, '_')}` : '';
+        link.download = `Apriory_Pedido_${state.date}${safeClient}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+
+        showToast('¡Comprobante guardado como imagen!', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('No se pudo generar la imagen. Intentá de nuevo.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+      }
+    }
+
+    // ==========================================
+    // SINCRONIZACIÓN DE UI Y EVENTOS
+    // ==========================================
+    function syncFormControlsFromState() {
+      document.getElementById('client-name').value = state.clientName || '';
+      document.getElementById('order-date').value = state.date || getTodayISO();
+      document.getElementById('adjustment-percent').value = state.adjustmentPercent || 0;
+
+      // Botones de modalidad
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        if (btn.dataset.mode === state.mode) {
+          btn.className = 'mode-btn py-1.5 rounded-xl text-xs font-bold bg-apriory-dark text-white shadow-xs transition';
+        } else {
+          btn.className = 'mode-btn py-1.5 rounded-xl text-xs font-semibold text-apriory-muted hover:text-apriory-dark transition';
+        }
+      });
+
+      // Botones de pago
+      document.querySelectorAll('.pay-btn').forEach(btn => {
+        if (btn.dataset.payment === state.payment) {
+          btn.className = 'pay-btn px-3 py-1 rounded-xl text-xs font-bold bg-apriory-blush text-apriory-dark transition';
+        } else {
+          btn.className = 'pay-btn px-3 py-1 rounded-xl text-xs font-semibold text-apriory-muted hover:text-apriory-dark transition';
+        }
+      });
+
+      // Presets de ajuste
+      document.querySelectorAll('.adj-preset').forEach(btn => {
+        const val = Number(btn.dataset.adj);
+        if (val === Number(state.adjustmentPercent)) {
+          btn.className = 'adj-preset px-2 py-1 rounded-xl bg-apriory-dark text-white text-xs font-bold transition';
+        } else {
+          btn.className = 'adj-preset px-2 py-1 rounded-xl bg-apriory-bg border border-apriory-border text-xs font-semibold hover:bg-apriory-blush/50 transition';
+        }
+      });
+    }
+
+    function resetToNewOrder() {
+      // Guardar el pedido anterior en historial si tenía ítems
+      saveOrderToHistory();
+
+      state = {
+        id: Date.now(),
+        clientName: '',
+        date: getTodayISO(),
+        mode: state.mode, // Mantiene la última modalidad elegida por comodidad
+        payment: 'Efectivo',
+        adjustmentPercent: 0,
+        items: []
+      };
+
+      document.getElementById('item-name').value = '';
+      document.getElementById('item-qty').value = '1';
+      document.getElementById('item-price').value = '';
+      updateLiveItemPreview();
+
+      syncFormControlsFromState();
+      renderAll();
+      showToast('Talonario listo para un nuevo pedido');
+    }
+
+    window.onload = function () {
+      loadSavedData();
+      syncFormControlsFromState();
+      renderAll();
+
+      // Datos del cliente y encabezado
+      document.getElementById('client-name').addEventListener('input', (e) => {
+        state.clientName = e.target.value;
+        renderAll();
+      });
+
+      document.getElementById('order-date').addEventListener('change', (e) => {
+        state.date = e.target.value || getTodayISO();
+        renderAll();
+      });
+
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.mode = btn.dataset.mode;
+          syncFormControlsFromState();
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('.pay-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.payment = btn.dataset.payment;
+          syncFormControlsFromState();
+          renderAll();
+        });
+      });
+
+      // Ajuste %
+      const adjInput = document.getElementById('adjustment-percent');
+      adjInput.addEventListener('input', () => {
+        state.adjustmentPercent = Number(adjInput.value) || 0;
+        syncFormControlsFromState();
+        renderAll();
+      });
+
+      document.querySelectorAll('.adj-preset').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.adjustmentPercent = Number(btn.dataset.adj);
+          syncFormControlsFromState();
+          renderAll();
+        });
+      });
+
+      // Delegación de clics en el catálogo rápido (1 toque agrega y suma +1)
+      document.getElementById('catalog-grid').addEventListener('click', (e) => {
+        if (e.target.closest('#empty-catalog-open-editor')) {
+          openCatalogEditorModal();
+          return;
+        }
+        const btn = e.target.closest('.catalog-quick-btn');
+        if (!btn) return;
+        addOrIncrementCatalogItem(btn.dataset.code);
+      });
+
+      // Modal Editar Catálogo / Precios
+      const catalogModal = document.getElementById('catalog-modal');
+      const openCatalogEditorModal = () => {
+        renderCatalogEditorModal();
+        catalogModal.classList.remove('hidden');
+        catalogModal.classList.add('flex');
+      };
+      const closeCatalogEditorModal = () => {
+        catalogModal.classList.add('hidden');
+        catalogModal.classList.remove('flex');
+        renderCatalogButtons();
+      };
+
+      document.getElementById('open-catalog-editor-btn').addEventListener('click', openCatalogEditorModal);
+      document.getElementById('close-catalog-modal-btn').addEventListener('click', closeCatalogEditorModal);
+      document.getElementById('done-catalog-modal-btn').addEventListener('click', () => {
+        closeCatalogEditorModal();
+        showToast('Catálogo actualizado', 'success');
+      });
+
+      // Agregar nueva prenda desde el modal de catálogo
+      const modalNewPriceInput = document.getElementById('modal-new-cat-price');
+      modalNewPriceInput.addEventListener('input', (e) => {
+        e.target.value = formatInputThousands(e.target.value);
+      });
+
+      document.getElementById('modal-add-catalog-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const nameEl = document.getElementById('modal-new-cat-name');
+        const name = nameEl.value.trim();
+        const price = parseCleanNumber(modalNewPriceInput.value);
+
+        if (!name) {
+          showToast('Escribí el nombre de la prenda', 'error');
+          nameEl.focus();
+          return;
+        }
+        if (price <= 0) {
+          showToast('Ingresá un precio válido', 'error');
+          modalNewPriceInput.focus();
+          return;
+        }
+
+        catalogItems.push({
+          code: 'cat-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+          name,
+          price
+        });
+        saveCatalogToStorage();
+        renderCatalogEditorModal();
+        renderCatalogButtons();
+
+        nameEl.value = '';
+        modalNewPriceInput.value = '';
+        showToast(`"${name}" agregado al catálogo`, 'success');
+      });
+
+      // Edición en vivo de nombre y precio dentro del modal de catálogo
+      const catalogEditorList = document.getElementById('catalog-editor-list');
+      catalogEditorList.addEventListener('input', (e) => {
+        if (e.target.classList.contains('cat-edit-price')) {
+          e.target.value = formatInputThousands(e.target.value);
+        }
+      });
+
+      catalogEditorList.addEventListener('change', (e) => {
+        const code = e.target.dataset.code;
+        const item = catalogItems.find(c => c.code === code);
+        if (!item) return;
+
+        if (e.target.classList.contains('cat-edit-name')) {
+          const newName = e.target.value.trim();
+          if (newName) {
+            item.name = newName;
+            saveCatalogToStorage();
+            renderCatalogButtons();
+          } else {
+            e.target.value = item.name;
+          }
+        } else if (e.target.classList.contains('cat-edit-price')) {
+          const newPrice = parseCleanNumber(e.target.value);
+          if (newPrice > 0) {
+            item.price = newPrice;
+            e.target.value = newPrice.toLocaleString('es-AR');
+            saveCatalogToStorage();
+            renderCatalogButtons();
+          } else {
+            e.target.value = Number(item.price).toLocaleString('es-AR');
+            showToast('El precio debe ser mayor a $ 0', 'error');
+          }
+        }
+      });
+
+      catalogEditorList.addEventListener('click', (e) => {
+        const delBtn = e.target.closest('.cat-delete-btn');
+        if (!delBtn) return;
+        const code = delBtn.dataset.code;
+        const target = catalogItems.find(c => c.code === code);
+        catalogItems = catalogItems.filter(c => c.code !== code);
+        saveCatalogToStorage();
+        renderCatalogEditorModal();
+        renderCatalogButtons();
+        if (target) {
+          showToast(`"${target.name}" eliminado del catálogo`);
+        }
+      });
+
+      // Restaurar los 8 artículos originales
+      document.getElementById('restore-base-catalog-btn').addEventListener('click', () => {
+        openConfirmModal(
+          '¿Restaurar catálogo base?',
+          'Volverán los 8 artículos originales con sus precios iniciales y se quitarán los cambios personalizados.',
+          () => {
+            closeConfirmModal();
+            catalogItems = JSON.parse(JSON.stringify(DEFAULT_CATALOG));
+            saveCatalogToStorage();
+            renderCatalogEditorModal();
+            renderCatalogButtons();
+            showToast('Catálogo base restaurado', 'success');
+          }
+        );
+      });
+
+      // Controles de cantidad del formulario principal
+      const qtyInput = document.getElementById('item-qty');
+      document.getElementById('qty-minus').addEventListener('click', () => {
+        const current = parseInt(qtyInput.value, 10) || 1;
+        qtyInput.value = Math.max(1, current - 1);
+        updateLiveItemPreview();
+      });
+
+      document.getElementById('qty-plus').addEventListener('click', () => {
+        const current = parseInt(qtyInput.value, 10) || 1;
+        qtyInput.value = current + 1;
+        updateLiveItemPreview();
+      });
+
+      qtyInput.addEventListener('input', updateLiveItemPreview);
+
+      // Formateo automático del precio mientras se escribe
+      const priceInput = document.getElementById('item-price');
+      priceInput.addEventListener('input', (e) => {
+        const formatted = formatInputThousands(e.target.value);
+        e.target.value = formatted;
+        updateLiveItemPreview();
+      });
+
+      // Agregar ítem al talonario
+      document.getElementById('add-item-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const nameInput = document.getElementById('item-name');
+        const name = nameInput.value.trim() || `Prenda #${state.items.length + 1}`;
+        const qty = Math.max(1, parseInt(qtyInput.value, 10) || 1);
+        const price = parseCleanNumber(priceInput.value);
+
+        if (price <= 0) {
+          showToast('Ingresá el precio unitario de la prenda', 'error');
+          priceInput.focus();
+          return;
+        }
+
+        const saveAsQuickCheckbox = document.getElementById('save-as-quick-btn');
+        let createdCode = null;
+
+        if (saveAsQuickCheckbox && saveAsQuickCheckbox.checked) {
+          createdCode = 'custom-' + Date.now();
+          catalogItems.push({ code: createdCode, name, price });
+          saveCatalogToStorage();
+          saveAsQuickCheckbox.checked = false;
+          showToast(`"${name}" agregado también a tus botones rápidos`, 'success');
+        }
+
+        // Si ya existe exactamente ese mismo artículo con ese precio, sumar cantidad
+        const existing = state.items.find(
+          i => i.name.trim().toLowerCase() === name.toLowerCase() && Number(i.price) === Number(price)
+        );
+
+        if (existing) {
+          existing.qty += qty;
+        } else {
+          state.items.push({
+            id: Date.now() + Math.random(),
+            catalogCode: createdCode,
+            name,
+            qty,
+            price
+          });
+        }
+
+        // Limpiar campos para cargar rápido la siguiente prenda
+        nameInput.value = '';
+        qtyInput.value = '1';
+        priceInput.value = '';
+        updateLiveItemPreview();
+
+        renderAll();
+      });
+
+      // Delegación de eventos dentro de la lista de ítems (sumar/restar/editar/eliminar)
+      document.getElementById('items-list').addEventListener('click', (e) => {
+        const qtyBtn = e.target.closest('.row-qty-btn');
+        if (qtyBtn) {
+          const id = Number(qtyBtn.dataset.id);
+          const delta = Number(qtyBtn.dataset.delta);
+          const item = state.items.find(i => i.id === id);
+          if (item) {
+            item.qty = Math.max(1, item.qty + delta);
+            renderAll();
+          }
+          return;
+        }
+
+        const delBtn = e.target.closest('.delete-item-btn');
+        if (delBtn) {
+          const id = Number(delBtn.dataset.id);
+          state.items = state.items.filter(i => i.id !== id);
+          renderAll();
+          showToast('Prenda eliminada');
+        }
+      });
+
+      document.getElementById('items-list').addEventListener('change', (e) => {
+        const id = Number(e.target.dataset.id);
+        const item = state.items.find(i => i.id === id);
+        if (!item) return;
+
+        if (e.target.classList.contains('edit-name-input')) {
+          if (e.target.value.trim()) {
+            item.name = e.target.value.trim();
+            renderAll();
+          }
+        } else if (e.target.classList.contains('edit-qty-input')) {
+          item.qty = Math.max(1, parseInt(e.target.value, 10) || 1);
+          renderAll();
+        } else if (e.target.classList.contains('edit-price-input')) {
+          const newPrice = parseCleanNumber(e.target.value);
+          if (newPrice >= 0) {
+            item.price = newPrice;
+            renderAll();
+          }
+        }
+      });
+
+      // Botón Copiar para WhatsApp
+      document.getElementById('copy-whatsapp-btn').addEventListener('click', () => {
+        if (state.items.length === 0) {
+          showToast('Agregá al menos una prenda para copiar el detalle', 'error');
+          return;
+        }
+        saveOrderToHistory();
+        const text = generateWhatsAppText();
+        const ok = copyTextToClipboard(text);
+        if (ok) {
+          showToast('¡Detalle copiado! Listo para pegar en WhatsApp', 'success');
+        } else {
+          showToast('No se pudo copiar automáticamente', 'error');
+        }
+      });
+
+      // Botón Descargar Imagen
+      document.getElementById('download-image-btn').addEventListener('click', downloadReceiptAsImage);
+
+      // Nuevo pedido / Limpiar con confirmación
+      const handleNewOrderClick = () => {
+        if (state.items.length === 0 && !state.clientName.trim()) {
+          showToast('El talonario ya está vacío');
+          return;
+        }
+        openConfirmModal(
+          '¿Empezar un nuevo pedido?',
+          'Se guardará el pedido actual en el historial y se limpiará la pantalla para un cliente nuevo.',
+          () => {
+            closeConfirmModal();
+            resetToNewOrder();
+          }
+        );
+      };
+
+      document.getElementById('new-order-btn').addEventListener('click', handleNewOrderClick);
+      document.getElementById('clear-order-bottom-btn').addEventListener('click', handleNewOrderClick);
+
+      document.getElementById('confirm-cancel-btn').addEventListener('click', closeConfirmModal);
+      document.getElementById('confirm-ok-btn').addEventListener('click', () => {
+        if (typeof pendingConfirmCallback === 'function') pendingConfirmCallback();
+      });
+
+      // Historial Modal
+      const historyModal = document.getElementById('history-modal');
+      document.getElementById('open-history-btn').addEventListener('click', () => {
+        saveOrderToHistory();
+        renderHistoryModal();
+        historyModal.classList.remove('hidden');
+        historyModal.classList.add('flex');
+      });
+
+      const closeHistory = () => {
+        historyModal.classList.add('hidden');
+        historyModal.classList.remove('flex');
+      };
+
+      document.getElementById('close-history-btn').addEventListener('click', closeHistory);
+      document.getElementById('close-history-footer-btn').addEventListener('click', closeHistory);
+
+      document.getElementById('history-list').addEventListener('click', (e) => {
+        const loadBtn = e.target.closest('.load-history-btn');
+        if (loadBtn) {
+          const orderId = Number(loadBtn.dataset.orderId);
+          const found = historyOrders.find(o => o.id === orderId);
+          if (found) {
+            state = JSON.parse(JSON.stringify(found));
+            syncFormControlsFromState();
+            renderAll();
+            closeHistory();
+            showToast('Pedido cargado en el talonario');
+          }
+        }
+      });
+
+      document.getElementById('clear-history-btn').addEventListener('click', () => {
+        historyOrders = [];
+        localStorage.removeItem(STORAGE_HISTORY_KEY);
+        updateHistoryBadge();
+        renderHistoryModal();
+        showToast('Historial borrado');
+      });
+    };
+  </script>
+</body>
+</html>
